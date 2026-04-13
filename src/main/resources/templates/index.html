@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Oracle 数据导出工具</title>
+    <style>
+        body {font-family: Arial, sans-serif; margin: 0; background: #f5f7fa;}
+        .top {background: #1f3a5f; color: white; padding: 14px 20px; font-size: 18px;}
+        .container {display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; padding: 16px;}
+        .card {background: white; border-radius: 8px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.08);}
+        h3 {margin-top: 0;}
+        label {display: block; font-size: 12px; color: #666; margin-top: 8px;}
+        input, textarea, select {width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ddd; border-radius: 4px;}
+        textarea {min-height: 110px;}
+        button {margin-top: 10px; margin-right: 6px; padding: 8px 12px; border: 0; border-radius: 4px; background: #1f6feb; color: white; cursor: pointer;}
+        .danger {background: #c0392b;}
+        .warn {background: #f39c12;}
+        table {width: 100%; border-collapse: collapse; font-size: 12px;}
+        th, td {border-bottom: 1px solid #eee; padding: 6px; text-align: left; vertical-align: top;}
+        .ok {background: #ecfdf3; color: #027a48; padding: 6px 10px; border-radius: 4px;}
+        .err {background: #fef3f2; color: #b42318; padding: 6px 10px; border-radius: 4px;}
+        .status {font-weight: bold;}
+        .footer {padding: 10px 16px; background: #fff; border-top: 1px solid #eee; font-size: 13px;}
+        .file-list a {display: block; color: #1f6feb; text-decoration: none; margin-bottom: 2px;}
+    </style>
+</head>
+<body>
+<div class="top">Oracle 数据导出工具（Spring Boot + Thymeleaf）</div>
+<div style="padding: 0 16px;">
+    <div th:if="${message}" class="ok" th:text="${message}"></div>
+    <div th:if="${error}" class="err" th:text="${error}"></div>
+</div>
+<div class="container">
+    <div class="card">
+        <h3>数据库连接</h3>
+        <form id="connectionForm" th:action="@{/connections/save}" method="post" th:object="${connectionForm}">
+            <input id="connectionIdField" type="hidden" th:field="*{id}">
+            <label>连接名称</label><input id="connectionNameField" th:field="*{name}" required>
+            <label>JDBC URL</label><input id="connectionJdbcUrlField" th:field="*{jdbcUrl}" placeholder="jdbc:oracle:thin:@//host:1521/service" required>
+            <label>用户名</label><input id="connectionUsernameField" th:field="*{username}" required>
+            <label>密码</label><input id="connectionPasswordField" type="password" th:field="*{password}">
+            <button id="connectionSaveBtn" type="submit">保存连接</button>
+            <button type="submit" class="warn" formaction="/connections/test">测试连接</button>
+            <button id="connectionResetBtn" type="button" class="warn">新建模式</button>
+        </form>
+        <table>
+            <tr><th>名称</th><th>URL</th><th>操作</th></tr>
+            <tr th:each="c : ${connections}">
+                <td th:text="${c.name}"></td>
+                <td th:text="${c.jdbcUrl}"></td>
+                <td>
+                    <button type="button"
+                            class="warn connection-edit-btn"
+                            th:attr="data-id=${c.id},data-name=${c.name},data-url=${c.jdbcUrl},data-username=${c.username}">
+                        编辑
+                    </button>
+                    <form th:action="@{'/connections/delete/' + ${c.id}}" method="post">
+                        <button type="submit" class="danger">删除</button>
+                    </form>
+                </td>
+            </tr>
+        </table>
+    </div>
+    <div class="card">
+        <h3>任务配置</h3>
+        <form id="taskForm" th:action="@{/tasks/save}" method="post" th:object="${taskForm}">
+            <input id="taskIdField" type="hidden" th:field="*{id}">
+            <label>任务名称</label><input id="taskNameField" th:field="*{name}" required>
+            <label>数据库连接</label>
+            <select id="taskConnectionIdField" th:field="*{connectionId}" required>
+                <option th:each="c : ${connections}" th:value="${c.id}" th:text="${c.name}"></option>
+            </select>
+            <label>SQL</label><textarea id="taskSqlTextField" th:field="*{sqlText}" required></textarea>
+            <label>单文件最大行数</label><input id="taskMaxRowsField" type="number" th:field="*{maxRowsPerFile}" min="1" required>
+            <label>导出类型</label>
+            <select id="taskExportTypeField" th:field="*{exportType}">
+                <option value="XLSX">XLSX</option>
+                <option value="CSV">CSV</option>
+            </select>
+            <label>导出目录</label><input id="taskOutputDirField" th:field="*{outputDir}" required>
+            <label>文件名前缀</label><input id="taskFilePrefixField" th:field="*{filePrefix}" required>
+            <button id="taskSaveBtn" type="submit">保存任务</button>
+            <button id="taskResetBtn" type="button" class="warn" th:attr="data-default-output=${taskForm.outputDir}">新建模式</button>
+        </form>
+    </div>
+    <div class="card">
+        <h3>任务管理</h3>
+        <table>
+            <tr>
+                <th>任务</th><th>状态</th><th>进度</th><th>文件</th><th>操作</th>
+            </tr>
+            <tr th:each="t : ${tasks}">
+                <td>
+                    <div th:text="${t.name}"></div>
+                    <div style="font-size: 11px; color:#777;" th:text="${t.lastRunTime}"></div>
+                </td>
+                <td class="status" th:text="${t.status}"></td>
+                <td>
+                    <div th:text="${t.exportedRows + ' / ' + (t.totalRows == null ? '?' : t.totalRows)}"></div>
+                    <div th:text="${t.currentFileName}"></div>
+                </td>
+                <td>
+                    <div class="file-list">
+                        <a th:each="f : ${t.generatedFiles}" th:href="@{/downloads(file=${f})}" th:text="${f}"></a>
+                    </div>
+                </td>
+                <td>
+                    <form th:action="@{'/tasks/run/' + ${t.id}}" method="post"><button type="submit">执行</button></form>
+                    <form th:action="@{'/tasks/cancel/' + ${t.id}}" method="post"><button type="submit" class="warn">取消</button></form>
+                    <button type="button"
+                            class="warn task-edit-btn"
+                            th:attr="data-id=${t.id},data-name=${t.name},data-connection-id=${t.connectionId},data-sql=${t.sqlText},data-max-rows=${t.maxRowsPerFile},data-export-type=${t.exportType},data-output-dir=${t.outputDir},data-file-prefix=${t.filePrefix}">
+                        编辑
+                    </button>
+                    <form th:action="@{'/tasks/delete/' + ${t.id}}" method="post"><button type="submit" class="danger">删除</button></form>
+                    <div th:if="${t.errorMessage}" class="err" th:text="${t.errorMessage}"></div>
+                </td>
+            </tr>
+        </table>
+    </div>
+</div>
+<div class="container">
+    <div class="card">
+        <h3>最近成功历史（10条）</h3>
+        <table>
+            <tr><th>任务</th><th>时间</th><th>行数</th><th>文件数</th><th>目录</th></tr>
+            <tr th:each="h : ${histories}">
+                <td th:text="${h.taskName}"></td>
+                <td th:text="${h.executedAt}"></td>
+                <td th:text="${h.exportedRows}"></td>
+                <td th:text="${h.fileCount}"></td>
+                <td th:text="${h.outputDir}"></td>
+            </tr>
+        </table>
+    </div>
+</div>
+<div class="footer">
+    运行中任务：<span th:text="${activeCount}"></span>，排队任务：<span th:text="${queueSize}"></span>，全局并发上限：3
+</div>
+<script>
+    (function () {
+        var hasRunning = false;
+        document.querySelectorAll(".status").forEach(function (el) {
+            var text = (el.textContent || "").trim();
+            if (text === "RUNNING" || text === "QUEUED") {
+                hasRunning = true;
+            }
+        });
+        if (hasRunning) {
+            setTimeout(function () {
+                window.location.reload();
+            }, 5000);
+        }
+
+        function setValue(id, value) {
+            var el = document.getElementById(id);
+            if (el) {
+                el.value = value || "";
+            }
+        }
+
+        function resetConnectionForm() {
+            setValue("connectionIdField", "");
+            setValue("connectionNameField", "");
+            setValue("connectionJdbcUrlField", "");
+            setValue("connectionUsernameField", "");
+            setValue("connectionPasswordField", "");
+            var saveBtn = document.getElementById("connectionSaveBtn");
+            if (saveBtn) {
+                saveBtn.textContent = "保存连接";
+            }
+        }
+
+        function resetTaskForm(defaultOutputDir) {
+            setValue("taskIdField", "");
+            setValue("taskNameField", "");
+            setValue("taskConnectionIdField", "");
+            setValue("taskSqlTextField", "");
+            setValue("taskMaxRowsField", "1000000");
+            setValue("taskExportTypeField", "XLSX");
+            setValue("taskOutputDirField", defaultOutputDir || "");
+            setValue("taskFilePrefixField", "");
+            var saveBtn = document.getElementById("taskSaveBtn");
+            if (saveBtn) {
+                saveBtn.textContent = "保存任务";
+            }
+        }
+
+        document.querySelectorAll(".connection-edit-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                var data = btn.dataset || {};
+                setValue("connectionIdField", data.id);
+                setValue("connectionNameField", data.name);
+                setValue("connectionJdbcUrlField", data.url);
+                setValue("connectionUsernameField", data.username);
+                setValue("connectionPasswordField", "");
+                var saveBtn = document.getElementById("connectionSaveBtn");
+                if (saveBtn) {
+                    saveBtn.textContent = "更新连接";
+                }
+            });
+        });
+
+        document.querySelectorAll(".task-edit-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                var data = btn.dataset || {};
+                setValue("taskIdField", data.id);
+                setValue("taskNameField", data.name);
+                setValue("taskConnectionIdField", data.connectionId);
+                setValue("taskSqlTextField", data.sql);
+                setValue("taskMaxRowsField", data.maxRows);
+                setValue("taskExportTypeField", data.exportType);
+                setValue("taskOutputDirField", data.outputDir);
+                setValue("taskFilePrefixField", data.filePrefix);
+                var saveBtn = document.getElementById("taskSaveBtn");
+                if (saveBtn) {
+                    saveBtn.textContent = "更新任务";
+                }
+            });
+        });
+
+        var connectionResetBtn = document.getElementById("connectionResetBtn");
+        if (connectionResetBtn) {
+            connectionResetBtn.addEventListener("click", function () {
+                resetConnectionForm();
+            });
+        }
+
+        var taskResetBtn = document.getElementById("taskResetBtn");
+        if (taskResetBtn) {
+            taskResetBtn.addEventListener("click", function () {
+                resetTaskForm(taskResetBtn.dataset.defaultOutput);
+            });
+        }
+    })();
+</script>
+</body>
+</html>

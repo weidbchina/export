@@ -1,0 +1,10 @@
+server:
+  port: 8080
+
+spring:
+  thymeleaf:
+    cache: false
+
+exporter:
+  base-dir: d:/export/output
+  max-parallel-tasks: 3

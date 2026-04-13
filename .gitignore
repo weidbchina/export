@@ -1,0 +1,6 @@
+target/
+*.log
+output/
+custom-output-test/
+.idea/
+*.iml
